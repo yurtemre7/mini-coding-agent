@@ -263,3 +263,8 @@ UI and setup must stay friendly for non-technical users: plain words (no jargon 
 - Open workspace shows an open-folder icon; each workspace shows its chat count.
 - `ui/select.tsx` now positions below the trigger (`popper`) with the float shadow, instead of covering the trigger.
 - Known: `vitest.config.ts` typecheck error (`execArgv`) comes from main, not from this work.
+
+## CiP hotkey and stay-on-top (replaces the closed overlay PR #19)
+- While CiP is open, **Cmd/Ctrl+Shift+Space** is a global hotkey: it shows and focuses CiP from any app (a game included); pressed again while CiP is focused it hides (focus returns to the app below). It is registered only while CiP exists, so it never blocks the key otherwise; if another app owns it, CiP still works without it.
+- CiP uses the `'screen-saver'` always-on-top level (was `'floating'`); on macOS it is also visible over full-screen Spaces and the Dock icon is restored. Works over borderless and windowed fullscreen; **not** over exclusive fullscreen (no injection, by decision). Linux Wayland is unsupported.
+- Code: `main/pip.ts` (`keepOnTop`, `togglePipVisibility`, `initPipSystem`), wired in `main/index.ts`. Not verified on a real game or macOS Space (no GUI in the container): check this by hand.

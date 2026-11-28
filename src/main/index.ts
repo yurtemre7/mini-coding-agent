@@ -1,10 +1,10 @@
-import { app, BrowserWindow, Menu, nativeTheme, type Rectangle, shell } from 'electron'
+import { app, BrowserWindow, globalShortcut, Menu, nativeTheme, type Rectangle, shell } from 'electron'
 import { menuTemplate } from './menu'
 import { isExternalUrl } from './urls'
 import { join } from 'path'
 import { REPO_URL, type AppInfo } from '../shared/types'
 import { registerIpc } from './ipc'
-import { currentPip, initPipBounds } from './pip'
+import { currentPip, initPipBounds, initPipSystem } from './pip'
 import type { PipMode } from '../shared/types'
 import type { Controller } from './controller'
 
@@ -75,6 +75,7 @@ app.whenReady().then(async () => {
   app.setName('mini-coding-agent')
 
   initPipBounds(join(app.getPath('userData'), 'cip-bounds.json'))
+  initPipSystem({ register: (a, run) => globalShortcut.register(a, run), unregister: (a) => globalShortcut.unregister(a) }, () => void app.dock?.show())
   ipc = await registerIpc(target, getAppInfo, () => main, (mode, bounds) => createWindow({ mode, bounds }))
   main = createWindow()
   // native menu: its items and accelerators are sent to the window, which owns what they do
@@ -105,4 +106,5 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => ipc?.dispose())
+app.on('will-quit', () => globalShortcut.unregisterAll())
 
