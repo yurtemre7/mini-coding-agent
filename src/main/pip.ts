@@ -14,6 +14,39 @@ export function pipBounds(area: Rectangle, margin = 16): Rectangle {
   return { x: area.x + area.width - width - margin, y: area.y + area.height - height - margin, width, height }
 }
 
+/** The key that shows and focuses CiP from anywhere (a game included), and hides it again. Held only while CiP is open. */
+export const PIP_HOTKEY = 'CommandOrControl+Shift+Space'
+
+export interface PipShortcuts {
+  register(accelerator: string, run: () => void): boolean
+  unregister(accelerator: string): void
+}
+let shortcuts: PipShortcuts | undefined
+let showDock: (() => void) | undefined
+
+/** Wires the OS facilities (injected so this file stays testable without Electron). */
+export function initPipSystem(s: PipShortcuts, dock?: () => void): void {
+  shortcuts = s
+  showDock = dock
+}
+
+/** Keeps CiP above borderless-fullscreen apps; on macOS also above full-screen Spaces. Exclusive fullscreen cannot be covered by any normal window. */
+export function keepOnTop(win: Pick<BrowserWindow, 'setAlwaysOnTop' | 'setVisibleOnAllWorkspaces'>, platform: NodeJS.Platform, dock?: () => void): void {
+  win.setAlwaysOnTop(true, 'screen-saver')
+  if (platform === 'darwin') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    dock?.() // Electron hides the Dock icon while this flag is on
+  }
+}
+
+/** The hotkey's action: a focused CiP hides (focus goes back to the app below), otherwise it shows and takes focus. */
+export function togglePipVisibility(win: Pick<BrowserWindow, 'isDestroyed' | 'isVisible' | 'isFocused' | 'hide' | 'show' | 'focus'>): void {
+  if (win.isDestroyed()) return
+  if (win.isVisible() && win.isFocused()) return win.hide()
+  win.show()
+  win.focus()
+}
+
 let pip: { win: BrowserWindow; mode: PipMode } | null = null
 let opacity = 1
 
@@ -73,6 +106,7 @@ export function setPip(main: BrowserWindow, mode: PipMode | 'off', make: (mode: 
   if (open && open.mode === mode) return open.win.focus()
   if (open) {
     pip = null
+    shortcuts?.unregister(PIP_HOTKEY) // the new window registers it again
     remember(open.mode, open.win)
     open.win.destroy()
   }
@@ -86,13 +120,15 @@ export function setPip(main: BrowserWindow, mode: PipMode | 'off', make: (mode: 
   const bounds = usableBounds(remembered[mode], screen.getAllDisplays().map((d) => d.workArea)) ?? fallback
   const win = make(mode, bounds)
   pip = { win, mode }
-  win.setAlwaysOnTop(true, 'floating')
+  keepOnTop(win, process.platform, showDock)
+  const hotkeyOn = shortcuts?.register(PIP_HOTKEY, () => togglePipVisibility(win)) ?? false // taken by another app: CiP still works, just without the hotkey
   win.on('blur', () => !win.isDestroyed() && win.setOpacity(opacity)) // setOpacity has no effect on Linux
   win.on('focus', () => win.setOpacity(1))
   win.on('close', () => remember(mode, win))
   // closed by the user (Alt+F4, taskbar): the main window comes back
   win.on('closed', () => {
-    if (pip?.win !== win) return
+    if (pip?.win !== win) return // replaced by another size: its own registration stays
+    if (hotkeyOn) shortcuts?.unregister(PIP_HOTKEY)
     pip = null
     if (!main.isDestroyed()) main.show()
   })
